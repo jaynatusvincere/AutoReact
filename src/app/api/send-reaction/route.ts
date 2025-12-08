@@ -21,11 +21,9 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Validasi emoji - menggunakan pendekatan yang lebih sederhana
+    // Validasi emoji
     const validEmojis = emojis.filter(emoji => {
-      // Remove whitespace
       const trimmedEmoji = emoji.trim()
-      // Check if emoji exists and is reasonable length (1-10 characters)
       return trimmedEmoji.length > 0 && trimmedEmoji.length <= 10
     })
 
@@ -42,49 +40,72 @@ export async function POST(request: NextRequest) {
       try {
         const apiUrl = `https://api-faa.my.id/faa/react-channel?url=${encodeURIComponent(url)}&react=${encodeURIComponent(emoji)}`
         
+        console.log('Sending request to:', apiUrl)
+        
         const response = await fetch(apiUrl, {
           method: 'GET',
           headers: {
-            'User-Agent': 'WhatsApp-Reaction-Tool/1.0',
+            'User-Agent': 'Jay-Auto-React/1.0',
             'Accept': 'application/json',
+            'Cache-Control': 'no-cache',
           },
+          signal: AbortSignal.timeout(30000)
         })
 
+        const responseText = await response.text()
+        console.log('Response status:', response.status)
+        console.log('Response text:', responseText)
+
         if (response.ok) {
-          const data = await response.json()
+          let data
+          try {
+            data = JSON.parse(responseText)
+          } catch (parseError) {
+            data = { success: true, message: 'Reaction sent successfully' }
+          }
+          
           results.push({
             emoji: emoji,
             success: true,
             data: data
           })
         } else {
+          let errorData
+          try {
+            errorData = JSON.parse(responseText)
+          } catch (parseError) {
+            errorData = { error: responseText }
+          }
+          
           results.push({
             emoji: emoji,
             success: false,
-            error: `Gagal mengirim reaction ${emoji}`
+            error: errorData.error || `HTTP ${response.status}: ${response.statusText}`
           })
         }
 
-        // Add small delay between requests to avoid rate limiting
-        await new Promise(resolve => setTimeout(resolve, 500))
+        if (validEmojis.length > 1) {
+          await new Promise(resolve => setTimeout(resolve, 1000))
+        }
 
       } catch (error) {
+        console.error('Error sending reaction for emoji', emoji, ':', error)
         results.push({
           emoji: emoji,
           success: false,
-          error: `Error mengirim reaction ${emoji}: ${error instanceof Error ? error.message : 'Unknown error'}`
+          error: error instanceof Error ? error.message : 'Unknown error occurred'
         })
       }
     }
 
-    // Count successful reactions
     const successCount = results.filter(r => r.success).length
     const totalCount = results.length
 
-    // Kembalikan respons
     return NextResponse.json({
       success: successCount > 0,
-      message: `${successCount} dari ${totalCount} reaction berhasil dikirim`,
+      message: successCount === totalCount 
+        ? `Reaction ${validEmojis.join(', ')} berhasil dikirim!` 
+        : `${successCount} dari ${totalCount} reaction berhasil dikirim`,
       results: results,
       successCount: successCount,
       totalCount: totalCount
